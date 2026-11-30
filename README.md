@@ -21,7 +21,7 @@ The current master branch is considered the stable release.  The code in the dev
 sudo ./amdgpu-pro-fans.sh -s [speed 0 - 100]
 
 ## Usage Example:
-sudo ./amdgpu-pro-fans.sh s 80
+sudo ./amdgpu-pro-fans.sh -s 80
 That would set all of your fan speeds to 80 percent of their maximum speed.  The argument works perfectly as of the current stable release.
 
 ## Notes:
