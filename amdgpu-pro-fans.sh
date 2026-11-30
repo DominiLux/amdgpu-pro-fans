@@ -49,30 +49,41 @@ usage ()
 
 set_all_fan_speeds ()
 {
-    cardcount="0";
-    for CurrentCard in  /sys/class/drm/card?/ ; do
-         for CurrentMonitor in "$CurrentCard"device/hwmon/hwmon?/ ; do
-              cd $CurrentMonitor # &>/dev/null
-              workingdir="`pwd`"
-              fanmax=$(head -1 "$workingdir"/pwm1_max)
-              if [ $fanmax -gt 0 ] ; then    
+    for CurrentCard in /sys/class/drm/card*/ ; do
+         # Only look at the cards themselves (card0, card12, ...), not the
+         # connector entries such as card0-DP-1 that live in the same directory
+         cardname="$(basename "$CurrentCard")"
+         if ! [[ "$cardname" =~ ^card[0-9]+$ ]] ; then
+              continue
+         fi
+         for CurrentMonitor in "$CurrentCard"device/hwmon/hwmon*/ ; do
+              # The glob stays unexpanded when the card has no hwmon directory
+              if [ ! -d "$CurrentMonitor" ] ; then
+                  continue
+              fi
+              workingdir="${CurrentMonitor%/}"
+              fanmax=""
+              if [ -r "$workingdir"/pwm1_max ] ; then
+                  fanmax=$(head -1 "$workingdir"/pwm1_max)
+              fi
+              if [[ "$fanmax" =~ ^[0-9]+$ ]] && [ "$fanmax" -gt 0 ] ; then
                   speed=$(( fanmax * fanpercent ))
                   speed=$(( speed / 100 ))
                   sudo chown $USER "$workingdir"/pwm1_enable
                   sudo chown $USER "$workingdir"/pwm1
-                  sudo echo -n "1" >> $workingdir/pwm1_enable # &>/dev/null
-                  sudo echo -n "$speed" >> $workingdir/pwm1 # &>/dev/null
+                  sudo echo -n "1" >> "$workingdir"/pwm1_enable # &>/dev/null
+                  sudo echo -n "$speed" >> "$workingdir"/pwm1 # &>/dev/null
                   speedresults=$(head -1 "$workingdir"/pwm1)
-                  if [ $(( speedresults - speed )) -gt 6 ] ; then
-                       echo "Error Setting Speed For Card$cardcount!"
+                  speeddiff=$(( speedresults - speed ))
+                  if [ "${speeddiff#-}" -gt 6 ] ; then
+                       echo "Error Setting Speed For ${cardname^}!"
                   else
-                       echo "Card$cardcount Speed Set To $fanpercent %"
+                       echo "${cardname^} Speed Set To $fanpercent %"
                   fi
               else
-                  echo "Error: Unable To Determine Maximum Fan Speed For Card$cardcount!"
+                  echo "Error: Unable To Determine Maximum Fan Speed For ${cardname^}!"
               fi
          done
-         cardcount="$(($cardcount + 1))"
     done
 }
 
@@ -94,7 +105,14 @@ command_line_parser ()
      while true ; do
         case "$1" in
             -a ) adapter="$2" ; shift 2 ;;
-            -s ) fanpercent="$2" ; set_fans_requested ; break ;;
+            -s ) fanpercent="$2"
+                 if ! [[ "$fanpercent" =~ ^[0-9]{1,3}$ ]] || [ "$fanpercent" -gt 100 ] ; then
+                     echo "error: fan speed must be a whole number from 0 to 100"
+                     exit 1
+                 fi
+                 # Force base 10 so a value like 08 isn't read as octal
+                 fanpercent=$(( 10#$fanpercent ))
+                 set_fans_requested ; break ;;
             --)  break ;;
             *) usage ; exit 1 ;;
         esac    
